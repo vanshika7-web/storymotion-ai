@@ -14,6 +14,8 @@ const ROOT = path.resolve(__dirname, "..");
 const PUBLIC_DIR = path.join(ROOT, "public");
 
 const app = express();
+const router = express.Router();
+
 const PORT = process.env.PORT || 3000;
 
 const COMFY_URL = (
@@ -40,7 +42,7 @@ fs.mkdirSync(OUTPUT, { recursive: true });
 app.use(cors());
 app.use(express.json({ limit: "20mb" }));
 
-// Serve the frontend from the root-level public folder.
+// Serve frontend
 app.use(express.static(PUBLIC_DIR));
 app.use("/outputs", express.static(OUTPUT));
 
@@ -418,7 +420,7 @@ app.post(
   }
 );
 
-// Check job progress
+// Check video job progress
 app.get("/api/jobs/:id", (req, res) => {
   const job = jobs.get(req.params.id);
 
@@ -431,14 +433,9 @@ app.get("/api/jobs/:id", (req, res) => {
   res.json(job);
 });
 
-app.listen(PORT, () => {
-  console.log(`StoryMotion server listening on ${PORT}`);
-});
-
-
-import express from "express";
-
-const router = express.Router();
+// --------------------------------------------------
+// STORYMOTION BRAIN
+// --------------------------------------------------
 
 const SYSTEM_PROMPT = `
 You are StoryMotion Brain, the AI film-production planner.
@@ -491,6 +488,7 @@ Return valid JSON only, using this structure:
 }
 `;
 
+// Brain status
 router.get("/status", (req, res) => {
   const configured = Boolean(
     process.env.STORYMOTION_LLM_URL &&
@@ -505,10 +503,17 @@ router.get("/status", (req, res) => {
   });
 });
 
+// Generate screenplay and production plan
 router.post("/plan", async (req, res) => {
   try {
-    const { story, characters = [], style, duration_minutes = 1,
-      aspect_ratios = ["16:9"], mode = "automatic" } = req.body;
+    const {
+      story,
+      characters = [],
+      style,
+      duration_minutes = 1,
+      aspect_ratios = ["16:9"],
+      mode = "automatic"
+    } = req.body;
 
     if (!story || typeof story !== "string") {
       return res.status(400).json({
@@ -617,5 +622,10 @@ router.post("/plan", async (req, res) => {
   }
 });
 
-export default router;
+// Connect Brain routes to the main server
+app.use("/api/brain", router);
 
+// Start server AFTER registering all routes
+app.listen(PORT, () => {
+  console.log(`StoryMotion server listening on ${PORT}`);
+});
