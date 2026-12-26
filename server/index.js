@@ -434,3 +434,188 @@ app.get("/api/jobs/:id", (req, res) => {
 app.listen(PORT, () => {
   console.log(`StoryMotion server listening on ${PORT}`);
 });
+
+
+import express from "express";
+
+const router = express.Router();
+
+const SYSTEM_PROMPT = `
+You are StoryMotion Brain, the AI film-production planner.
+
+Your job is to transform a user's story and character descriptions
+into a detailed movie production plan.
+
+RULES:
+1. Preserve character faces, ages, hairstyles and costumes.
+2. Maintain continuity between scenes.
+3. Give every character consistent dialogue and personality.
+4. Include camera directions, actions and expressions.
+5. Identify the speaker for every dialogue line.
+6. Create scenes suitable for AI video generation.
+7. Respect the requested visual style and aspect ratios.
+8. Never claim that a video has been generated when only a plan exists.
+
+Return valid JSON only, using this structure:
+
+{
+  "title": "",
+  "logline": "",
+  "style": "",
+  "aspect_ratios": [],
+  "target_duration_minutes": 1,
+  "characters": [],
+  "continuity_rules": [],
+  "scenes": [
+    {
+      "scene_number": 1,
+      "location": "",
+      "time": "",
+      "duration_seconds": 10,
+      "purpose": "",
+      "visual_prompt": "",
+      "camera": "",
+      "action_beats": [],
+      "dialogue": [
+        {
+          "speaker": "",
+          "line": "",
+          "delivery": ""
+        }
+      ],
+      "sound": [],
+      "continuity_notes": []
+    }
+  ],
+  "production_notes": []
+}
+`;
+
+router.get("/status", (req, res) => {
+  const configured = Boolean(
+    process.env.STORYMOTION_LLM_URL &&
+    process.env.STORYMOTION_LLM_KEY &&
+    process.env.STORYMOTION_LLM_MODEL
+  );
+
+  res.json({
+    name: "StoryMotion Brain",
+    status: configured ? "configured" : "awaiting_model_connection",
+    configured
+  });
+});
+
+router.post("/plan", async (req, res) => {
+  try {
+    const { story, characters = [], style, duration_minutes = 1,
+      aspect_ratios = ["16:9"], mode = "automatic" } = req.body;
+
+    if (!story || typeof story !== "string") {
+      return res.status(400).json({
+        error: "Please provide a story."
+      });
+    }
+
+    const duration = Number(duration_minutes);
+
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 60) {
+      return res.status(400).json({
+        error: "Duration must be between 1 minute and 60 minutes."
+      });
+    }
+
+    const endpoint = process.env.STORYMOTION_LLM_URL;
+    const apiKey = process.env.STORYMOTION_LLM_KEY;
+    const model = process.env.STORYMOTION_LLM_MODEL;
+
+    if (!endpoint || !apiKey || !model) {
+      return res.status(503).json({
+        error: "StoryMotion Brain needs a connected language model.",
+        required_settings: [
+          "STORYMOTION_LLM_URL",
+          "STORYMOTION_LLM_KEY",
+          "STORYMOTION_LLM_MODEL"
+        ]
+      });
+    }
+
+    const userInput = {
+      story,
+      characters,
+      style: style || "3D semi-realistic cinematic animation",
+      duration_minutes: duration,
+      aspect_ratios,
+      mode,
+      instructions: [
+        "Preserve all character details.",
+        "Create coherent scenes and dialogue.",
+        "Maintain visual continuity.",
+        "Make scenes suitable for video generation.",
+        "Identify each dialogue speaker."
+      ]
+    };
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.7,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: SYSTEM_PROMPT
+          },
+          {
+            role: "user",
+            content: JSON.stringify(userInput)
+          }
+        ]
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      return res.status(502).json({
+        error: "Language model provider error.",
+        details: result
+      });
+    }
+
+    const content = result?.choices?.[0]?.message?.content;
+
+    if (!content) {
+      return res.status(502).json({
+        error: "No production plan was returned."
+      });
+    }
+
+    let plan;
+
+    try {
+      plan = JSON.parse(content);
+    } catch {
+      return res.status(502).json({
+        error: "The AI returned an invalid production plan."
+      });
+    }
+
+    res.json({
+      status: mode === "review" ? "awaiting_review" : "plan_ready",
+      plan
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      error: error.message || "StoryMotion Brain failed."
+    });
+  }
+});
+
+export default router;
+
