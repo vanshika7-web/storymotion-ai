@@ -1,5 +1,4 @@
-{
-  "name": "storymotion-personal-engine",
+name": "storymotion-personal-engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,4 +9,3 @@
     "express": "^4.21.2",
     "@huggingface/inference": "^4.6.1"
   }
-}
